@@ -304,7 +304,9 @@ function renderFocus(f) {
   opt.textContent = `Focus first: ${f.name}`;
   const code = f.bytes ? (100 * f.matched_bytes / f.bytes) : 0;
   line.hidden = false;
-  line.textContent = `${f.name}: ${code.toFixed(1)}% of its code matched · ${f.matched}/${f.functions} functions`;
+  const back = f.back_at ? new Date(f.back_at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  line.textContent = `${f.name}: ${code.toFixed(1)}% of its code matched · ${f.matched}/${f.functions} functions`
+    + (f.resting ? ` · ${f.resting} resting: every agent working now gave them up; they get them again from ${back}` : "");
 }
 $("claimOrder").onchange = async () => {
   try {

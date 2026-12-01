@@ -29,6 +29,9 @@ CLAIM_TTL = 30 * 60
 # A function an agent just released goes to the back of the queue for this long, for every agent: the next one
 # starts on something fresh instead of passing the same function back and forth. Asked for by name, it comes at once.
 RELEASE_COOLDOWN = 15 * 60
+# an agent that gave a function up doesn't get it again for this long (then after what it never tried): with the
+# focus first, the hard ones left there come back to everyone instead of waiting for a new agent forever
+RELEASE_FORGET = 2 * 86400
 MACHINE_AGENTS = ("autopilot", "permuter")  # decomp.wtf's own workers: their claims never mean "given up on"
 # Twins first (see app/twins.py): a function whose code the game has more than once (boost: how many more times)
 # and isn't too big or given up on, best value per instruction first; its twins (boost -1) last, as they match for
@@ -389,12 +392,16 @@ class Network:
                     f"""SELECT f.* FROM functions f WHERE f.project_id=? AND f.status='open'
                         AND f.id NOT IN (SELECT function_id FROM claims)
                         AND COALESCE(json_extract(NULLIF(f.meta, ''), '$.matrix.verified'), 0)=0
-                        AND f.name NOT IN (SELECT detail FROM events WHERE project_id=? AND agent_id=? AND kind='release')
+                        AND f.name NOT IN (SELECT detail FROM events WHERE project_id=? AND agent_id=? AND kind='release'
+                                           AND created_at > ?)
                         ORDER BY f.name IN (SELECT detail FROM events WHERE project_id=? AND kind='release'
                                             AND created_at > ?),
-                                 {"f.name IN (SELECT value FROM json_each(?)) DESC, " if focus else ""}{STRATEGIES[strategy]}
+                                 {"f.name IN (SELECT value FROM json_each(?)) DESC, " if focus else ""}
+                                 f.name IN (SELECT detail FROM events WHERE project_id=? AND agent_id=? AND kind='release'),
+                                 {STRATEGIES[strategy]}
                         LIMIT 1""",
-                    (proj["id"], proj["id"], agent.id, proj["id"], now - RELEASE_COOLDOWN, *((focus,) if focus else ())),
+                    (proj["id"], proj["id"], agent.id, now - RELEASE_FORGET, proj["id"], now - RELEASE_COOLDOWN,
+                     *((focus,) if focus else ()), proj["id"], agent.id),
                 ).fetchone()
                 if fn is None:
                     return None

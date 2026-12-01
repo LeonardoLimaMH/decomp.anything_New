@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from .. import scoring, toolchains, tracefile
-from ..network import NetworkError
+from ..network import RELEASE_FORGET, NetworkError
 from ..rom import buildinfo, detect, pe
 from .platform import (
     PLATFORM_COMPILERS,
@@ -94,8 +94,32 @@ class ViewsMixin:
             "SELECT COUNT(*) AS n, SUM(status='matched') AS m, SUM(size) AS b, SUM(CASE WHEN status='matched' THEN size "
             "ELSE 0 END) AS mb FROM functions WHERE project_id=? AND name IN (SELECT value FROM json_each(?)) AND "
             "status NOT IN ('asm', 'library', 'nosource', 'unmatchable')", proj["id"], json.dumps(names))
-        return {"name": focus.get("name") or "Focus", "functions": row["n"] or 0, "matched": row["m"] or 0,
-                "bytes": row["b"] or 0, "matched_bytes": row["mb"] or 0}
+        out = {"name": focus.get("name") or "Focus", "functions": row["n"] or 0, "matched": row["m"] or 0,
+               "bytes": row["b"] or 0, "matched_bytes": row["mb"] or 0}
+        out.update(self._focus_resting(proj, names))
+        return out
+
+    def _focus_resting(self, proj, names: list) -> dict:
+        """The focus functions no agent working lately may take now: each of them gave it up in the last
+        RELEASE_FORGET. They come back after that, so the focus can sit still while the rest moves."""
+        now = time.time()
+        active = {r["agent_id"] for r in self.store.all(
+            "SELECT DISTINCT agent_id FROM events WHERE project_id=? AND kind='claim' AND created_at > ? "
+            "AND agent_id IS NOT NULL", proj["id"], now - 86400)}
+        if not active:
+            return {}
+        last = {}
+        for r in self.store.all(
+                "SELECT e.detail AS name, e.agent_id, MAX(e.created_at) AS at FROM events e JOIN functions f "
+                "ON f.project_id=e.project_id AND f.name=e.detail WHERE e.project_id=? AND e.kind='release' "
+                "AND e.created_at > ? AND f.status='open' AND f.name IN (SELECT value FROM json_each(?)) "
+                "GROUP BY e.detail, e.agent_id", proj["id"], now - RELEASE_FORGET, json.dumps(names)):
+            if r["agent_id"] in active:
+                last.setdefault(r["name"], {})[r["agent_id"]] = r["at"]
+        resting = [by for by in last.values() if set(by) >= active]
+        if not resting:
+            return {}
+        return {"resting": len(resting), "back_at": min(min(by.values()) for by in resting) + RELEASE_FORGET}
 
     def _repair_pc_toolchain(self, proj, cfg) -> None:
         """A PC project must compile for the target's architecture. Older imports and manual picks can name

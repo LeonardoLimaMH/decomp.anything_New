@@ -61,3 +61,31 @@ def test_a_function_just_released_waits_before_the_next_agent_gets_it(tmp_path, 
                                      "WHERE c.agent_id=?", g.id)["name"], "", "game")
     h, _ = net.local_agent("h")
     assert net.claim_row(h, "game", None, "easiest")["name"] == "small"  # the wait is over: the usual order
+
+
+def test_a_given_up_function_comes_back_to_the_agent_later_and_the_focus_says_when(tmp_path, monkeypatch):
+    """Every agent had given up the focus's last hard functions once, so 'focus first' never handed them out
+    again and the focus stood still while the rest moved; now they come back after RELEASE_FORGET."""
+    import time
+
+    from decompnet import network
+
+    net = RomNetwork(tmp_path / "app.db", tmp_path)
+    cfg = {"kind": "rom", "claim_order": "focus", "focus": {"name": "Text", "functions": ["hard"]}}
+    with net.store.tx() as db:
+        pid = db.execute("INSERT INTO projects(slug,name,description,arch,big_endian,root,config) VALUES(?,?,?,?,?,?,?)",
+                         ("game", "Game", "", "ppc", 1, str(tmp_path), json.dumps(cfg))).lastrowid
+        for name, n in (("hard", 40), ("other", 8)):
+            db.execute("INSERT INTO functions(project_id,name,size,n_insns,status,unit) VALUES(?,?,?,?,?,?)",
+                       (pid, name, n * 4, n, "open", "a"))
+    monkeypatch.setattr(network, "RELEASE_COOLDOWN", 0)
+    a, _ = net.local_agent("a")
+    assert net.claim_row(a, "game")["name"] == "hard"  # the focus first
+    net.release(a, "hard", "", "game")
+    assert net.claim_row(a, "game")["name"] == "other"  # gave it up: not again for now
+    proj = net.project_row("game")
+    f = net.focus_progress(proj, json.loads(proj["config"]))
+    assert f["resting"] == 1 and f["back_at"] > time.time() + network.RELEASE_FORGET - 60
+    net.release(a, "other", "", "game")
+    monkeypatch.setattr(network, "RELEASE_FORGET", 0)
+    assert net.claim_row(a, "game")["name"] == "hard"  # later: the focus comes back to it
