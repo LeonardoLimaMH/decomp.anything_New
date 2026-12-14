@@ -91,6 +91,11 @@ def register(ctx: ServerContext) -> None:
         kind, slug = str(data.get("kind", "")), str(data.get("slug", ""))
         given = data.get("options") or {}
         options = {k: v for k, v in given.items() if k in ("model", "per_session", "account", "auto_resume")}
+        if given.get("max_insns"):  # only functions of up to this many instructions (a slow or small model)
+            try:
+                options["max_insns"] = max(1, int(given["max_insns"]))
+            except (TypeError, ValueError):
+                return fail(ValueError("max_insns is a number of instructions, like 100"))
         options.setdefault("per_session", settings.data.get("per_session", agents.PER_SESSION))
         if options.get("account") and kind in aiaccounts.PROVIDERS:  # an account picked in the launcher
             acc = str(options["account"])

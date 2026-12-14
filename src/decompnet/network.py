@@ -88,6 +88,9 @@ class Network:
         # (agent, project, function) -> every row of that agent's last compile_and_diff of it, for last_diff
         self._last_rows: OrderedDict[tuple[int, int, str], tuple[list, str | None, bool]] = OrderedDict()
         self._last_rows_lock = threading.Lock()
+        # agent id -> the most instructions a function it is handed may have (0 or absent: any size). A helper
+        # session on a slow or small model is set to the small functions; a function it names is still its own.
+        self.claim_limits: dict[int, int] = {}
 
     # ------------------------------------------------------------------ last_diff
 
@@ -388,10 +391,12 @@ class Network:
                     strategy = order
                 elif focus is not None:
                     strategy = "closest"  # within the focus, and after it: what is closest to matching
+                limit = int(self.claim_limits.get(agent.id) or 0)
                 fn = db.execute(
                     f"""SELECT f.* FROM functions f WHERE f.project_id=? AND f.status='open'
                         AND f.id NOT IN (SELECT function_id FROM claims)
                         AND COALESCE(json_extract(NULLIF(f.meta, ''), '$.matrix.verified'), 0)=0
+                        AND (? = 0 OR f.n_insns <= ?)
                         AND f.name NOT IN (SELECT detail FROM events WHERE project_id=? AND agent_id=? AND kind='release'
                                            AND created_at > ?)
                         ORDER BY f.name IN (SELECT detail FROM events WHERE project_id=? AND kind='release'
@@ -400,7 +405,7 @@ class Network:
                                  f.name IN (SELECT detail FROM events WHERE project_id=? AND agent_id=? AND kind='release'),
                                  {STRATEGIES[strategy]}
                         LIMIT 1""",
-                    (proj["id"], proj["id"], agent.id, now - RELEASE_FORGET, proj["id"], now - RELEASE_COOLDOWN,
+                    (proj["id"], limit, limit, proj["id"], agent.id, now - RELEASE_FORGET, proj["id"], now - RELEASE_COOLDOWN,
                      *((focus,) if focus else ()), proj["id"], agent.id),
                 ).fetchone()
                 if fn is None:

@@ -498,6 +498,12 @@ class Manager:
     def _run(self, s: Session) -> None:
         agent, token = self.net.local_agent(s.agent_name)
         self.assignments[agent.id] = s.slug
+        limits = getattr(self.net, "claim_limits", None)
+        if limits is not None:  # set to the small functions (the session's max_insns), or any size again
+            if int(s.options.get("max_insns") or 0) > 0:
+                limits[agent.id] = int(s.options["max_insns"])
+            else:
+                limits.pop(agent.id, None)
         workdir = self.home / "agents" / s.id
         workdir.mkdir(parents=True, exist_ok=True)
         failures = throttles = 0
