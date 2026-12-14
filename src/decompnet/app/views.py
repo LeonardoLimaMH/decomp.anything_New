@@ -403,10 +403,11 @@ class ViewsMixin:
         trace = tracefile.read(path)
         cfg = self.cfg(proj)
         image_base = int(cfg.get("rom", {}).get("image_base") or 0)
-        rows = self.store.all("SELECT id, name, vram, size FROM functions WHERE project_id=? AND vram IS NOT NULL",
-                              proj["id"])
+        # names match any function; addresses only those with one (an imported fork stores no vram, and its
+        # overlays can share addresses, so a coverage file for it names the functions)
+        rows = self.store.all("SELECT id, name, vram, size FROM functions WHERE project_id=?", proj["id"])
         by_name = {r["name"]: r for r in rows}
-        by_addr = {int(r["vram"]): r for r in rows}
+        by_addr = {int(r["vram"]): r for r in rows if r["vram"] is not None}
         starts = sorted(by_addr)
         import bisect
         def find(addr: int):
@@ -450,7 +451,7 @@ class ViewsMixin:
         log(f"trace {trace.source}: {sum(hits.values())} hits in {len(hits)} functions, {unmatched} unmatched")
         return {"source": trace.source, "hits": sum(hits.values()), "functions": len(hits), "unmatched": unmatched,
                 "skipped": trace.skipped,
-                "top": [{"name": r["name"], "vram": int(r["vram"]), "hits": n} for r, n in top]}
+                "top": [{"name": r["name"], "vram": int(r["vram"] or 0), "hits": n} for r, n in top]}
 
     def hot_functions(self, slug: str, limit: int = 40) -> list[dict]:
         proj = self._project(slug)
