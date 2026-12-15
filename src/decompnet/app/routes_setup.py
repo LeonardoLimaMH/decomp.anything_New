@@ -96,6 +96,11 @@ def register(ctx: ServerContext) -> None:
                 options["max_insns"] = max(1, int(given["max_insns"]))
             except (TypeError, ValueError):
                 return fail(ValueError("max_insns is a number of instructions, like 100"))
+        if given.get("claim_order"):  # this helper's own order, ahead of the project's (e.g. untried)
+            from ..network import STRATEGIES
+            if str(given["claim_order"]) not in STRATEGIES:
+                return fail(ValueError(f"claim_order must be one of {', '.join(STRATEGIES)}"))
+            options["claim_order"] = str(given["claim_order"])
         options.setdefault("per_session", settings.data.get("per_session", agents.PER_SESSION))
         if options.get("account") and kind in aiaccounts.PROVIDERS:  # an account picked in the launcher
             acc = str(options["account"])

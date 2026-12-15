@@ -45,3 +45,13 @@ def test_nothing_small_enough_left_means_nothing_to_claim(net):
     net.claim_limits[a.id] = 5
     assert net.claim_row(a, "p") is None
     assert net.claim_row(a, "p", "big")["name"] == "big"  # a function it names is still its own
+
+
+def test_an_agents_own_order_comes_ahead_of_the_projects(net):
+    with net.store.tx() as db:  # "mid" was tried before; "tiny" never was
+        db.execute("UPDATE functions SET attempts=3, best_score=200 WHERE name='mid'")
+    own, other = _agent(net, "api-1"), _agent(net, "codex-1")
+    net.claim_limits[own.id] = 100
+    net.claim_orders[own.id] = "untried"
+    assert net.claim_row(own, "p")["name"] == "tiny"  # nobody tried it: first, though "mid" is in the focus
+    assert net.claim_row(other, "p")["name"] == "mid"  # the others still follow the focus (closest first)

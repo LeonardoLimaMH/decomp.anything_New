@@ -504,6 +504,12 @@ class Manager:
                 limits[agent.id] = int(s.options["max_insns"])
             else:
                 limits.pop(agent.id, None)
+        orders = getattr(self.net, "claim_orders", None)
+        if orders is not None:  # its own order (the session's claim_order), or the project's again
+            if s.options.get("claim_order"):
+                orders[agent.id] = str(s.options["claim_order"])
+            else:
+                orders.pop(agent.id, None)
         workdir = self.home / "agents" / s.id
         workdir.mkdir(parents=True, exist_ok=True)
         failures = throttles = 0

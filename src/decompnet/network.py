@@ -91,6 +91,9 @@ class Network:
         # agent id -> the most instructions a function it is handed may have (0 or absent: any size). A helper
         # session on a slow or small model is set to the small functions; a function it names is still its own.
         self.claim_limits: dict[int, int] = {}
+        # agent id -> its own claim order (a STRATEGIES key), ahead of the project's: a helper set to the functions
+        # nobody tried yet, while the rest follow the focus
+        self.claim_orders: dict[int, str] = {}
 
     # ------------------------------------------------------------------ last_diff
 
@@ -385,7 +388,7 @@ class Network:
                 proj = proj or self._project(project)  # a strategy always picks from one project
                 # the project's owner may set the order: it applies to every claim without a function
                 pcfg = json.loads(proj["config"] or "{}") or {}
-                order = pcfg.get("claim_order")
+                order = self.claim_orders.get(agent.id) or pcfg.get("claim_order")
                 focus = json.dumps((pcfg.get("focus") or {}).get("functions") or []) if order == "focus" else None
                 if order in STRATEGIES:
                     strategy = order
